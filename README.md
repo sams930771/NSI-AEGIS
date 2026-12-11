@@ -23,7 +23,7 @@ After the files are available on the development branch of `sams930771/NSI-AEGIS
 wget run https://raw.githubusercontent.com/sams930771/NSI-AEGIS/<commit>/install.lua <commit> server
 ```
 
-Use `registry` for the registration terminal, `vision` for the glasses, or `crypto` for the library alone. The installer stages files under `/nsi-aegis-stage/<commit>/<profile>`. A staged package can be reviewed and copied to the root of a disposable test computer. AEGIS uses absolute paths for modules. The installer writes within its staging directory and leaves existing programs, startup, databases, PIN files, keys and transport state in place.
+Use `registry` for the registration terminal, `vision` for the glasses, or `crypto` for the library alone. The installer stages files under `/nsi-aegis-stage/<commit>/<profile>`. The server and registry profiles offer to install at the computer root after staging. Identical files are reused and missing files are copied. If an existing file differs, the package stays staged so you can review the conflict. Startup, databases, PIN files, keys and transport state are preserved.
 
 ## Computer IDs
 

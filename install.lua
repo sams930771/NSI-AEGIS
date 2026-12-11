@@ -71,8 +71,72 @@ local function configureIDs()
 end
 
 
+local function installRoot()
+    local names = {}
+    for _, name in ipairs(profiles[profile]) do names[#names + 1] = name end
+    for _, name in ipairs(library) do names[#names + 1] = "ccryptolib/" .. name end
+
+    local function contents(path)
+        local file = assert(fs.open(path, "rb"))
+        local ok, data = pcall(file.readAll)
+        file.close()
+        assert(ok and type(data) == "string", "Cannot read " .. path)
+        return data
+    end
+
+    local missing = {}
+    for _, name in ipairs(names) do
+        local source = fs.combine(target, name)
+        local destination = "/" .. name
+        assert(fs.exists(source) and not fs.isDir(source), "Staged file missing: " .. source)
+        if fs.exists(destination) then
+            assert(not fs.isDir(destination) and contents(source) == contents(destination),
+                "Different file already exists at " .. destination .. ". Package stays staged for review.")
+        else
+            missing[#missing + 1] = name
+        end
+    end
+
+    if #missing == 0 then
+        print("All profile files are already installed at /.")
+        return
+    end
+    write("Install missing profile files at /? [y/N] ")
+    if read():lower() ~= "y" then return end
+
+    local created = {}
+    local ok, err = pcall(function()
+        for _, name in ipairs(missing) do
+            local destination = "/" .. name
+            assert(not fs.exists(destination), "File appeared at " .. destination)
+            local directory = fs.getDir(destination)
+            if directory ~= "" then fs.makeDir(directory) end
+            created[#created + 1] = destination
+            fs.copy(fs.combine(target, name), destination)
+        end
+    end)
+    if not ok then
+        for index = #created, 1, -1 do
+            local path = created[index]
+            local removed = pcall(fs.delete, path)
+            if not removed then printError("Check partially installed file " .. path) end
+        end
+        error(err, 0)
+    end
+    print("Installed " .. profile .. " files at /.")
+    if profile == "server" then
+        print("On a test server, run /aegis_setup_test.lua before starting /aegis_server.lua.")
+    else
+        print("Start /aegis_registry.lua after the server is running.")
+    end
+end
+
+
 local function configureProfile()
-    if profile == "server" or profile == "registry" then configureIDs() end
+    if profile == "server" or profile == "registry" then
+        configureIDs()
+        installRoot()
+    end
 end
 if fs.exists(target) then
     print("Package already staged at " .. target)
@@ -116,5 +180,4 @@ if not ok then
     error(tostring(failure), 0)
 end
 print("Package staged at " .. target)
-print("AEGIS programs need a test computer with the package files at its root.")
 configureProfile()
