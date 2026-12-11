@@ -1,0 +1,629 @@
+
+--========================================
+-- NEXCORE VISION OS
+-- Version 1.0
+-- Advanced Peripherals Smart Glasses
+--========================================
+
+local sg = smartglasses
+local overlay = sg.modules.overlay
+local nv = sg.modules.nightVision
+
+local C = {
+    cyan   = 0x39E5EC,
+    green  = 0x55FF99,
+    red    = 0xFF4444,
+    yellow = 0xFFCC44,
+    white  = 0xFFFFFF,
+    gray   = 0x8899AA
+}
+
+local state = {
+    page = 1,
+    visible = true,
+    standby = false,
+    menu = false,
+    selected = 1,
+    notice = "",
+    noticeUntil = 0
+}
+
+local pages = {
+    "STANDARD",
+    "NAVIGATION",
+    "DIAGNOSTICS"
+}
+
+local menu = {
+    "Resume HUD",
+    "Night Vision",
+    "Change HUD Page",
+    "Hide HUD",
+    "Standby"
+}
+
+local start = os.clock()
+local elements = {}
+
+-- HUD positioning
+-- Adjust these to fit your screen.
+
+local X = 10
+local Y = 75
+local LINE = 11
+
+--========================================
+-- OVERLAY ENGINE
+--========================================
+
+local function create(id, x, y, content, color)
+    elements[id] = overlay.createText({
+        gui = true,
+        x = x,
+        y = y,
+        content = content,
+        color = color or C.cyan,
+        shadow = true
+    })
+end
+
+local function set(id, content)
+    if elements[id] then
+        elements[id].setContent(tostring(content))
+    end
+end
+
+local function clear()
+    for _, element in pairs(elements) do
+        element.setContent("")
+    end
+end
+
+-- Identification roster. A wireless provider can supply the same snapshot.
+local ROSTER_PATH = "/vision-roster.db"
+local MARKER_RANGE = 16
+local ROSTER_LIMIT = 16384
+local ROSTER_LIFETIME = 4 * 60 * 60 * 1000
+local markers = {}
+local roster = {}
+local expiresAt = 0
+local nextRosterRead = 0
+local nextMarkerUpdate = 0
+
+local function readOfflineSnapshot()
+    if not fs.exists(ROSTER_PATH) or fs.getSize(ROSTER_PATH) > ROSTER_LIMIT then return end
+    local file = fs.open(ROSTER_PATH, "r")
+    if not file then return end
+    local ok, contents = pcall(file.readAll)
+    file.close()
+    if ok and contents then return textutils.unserialize(contents) end
+end
+
+local function loadRoster(provider, now)
+    local ok, snapshot = pcall(provider)
+    if not ok or type(snapshot) ~= "table" or snapshot.version ~= 1
+        or type(snapshot.expiresAt) ~= "number" or not (snapshot.expiresAt > now)
+        or snapshot.expiresAt > now + ROSTER_LIFETIME
+        or type(snapshot.players) ~= "table" or #snapshot.players > 128 then
+        return {}, 0
+    end
+    local eligible = {}
+    for _, name in ipairs(snapshot.players) do
+        if type(name) ~= "string" or #name < 3 or #name > 16
+            or not name:match("^[%w_]+$") then return {}, 0 end
+        eligible[name:lower()] = true
+    end
+    return eligible, snapshot.expiresAt
+end
+
+local function removeMarker(name, marker)
+    if marker.getId and overlay.removeObject then
+        overlay.removeObject(marker.getId())
+    else
+        marker.setEnabled(false)
+    end
+    markers[name] = nil
+end
+
+local function clearMarkers()
+    for name, marker in pairs(markers) do removeMarker(name, marker) end
+end
+
+local function updateMarkers(owner)
+    local clock = os.clock()
+    if clock < nextMarkerUpdate then return end
+    nextMarkerUpdate = clock + 0.25
+    local now = os.epoch("utc")
+    if clock >= nextRosterRead then
+        roster, expiresAt = loadRoster(readOfflineSnapshot, now)
+        nextRosterRead = clock + 2
+    end
+    if now >= expiresAt or not owner or type(owner.x) ~= "number"
+        or type(owner.y) ~= "number" or type(owner.z) ~= "number" then
+        clearMarkers()
+        return
+    end
+    local detector = peripheral.find("player_detector") or peripheral.find("playerDetector")
+    if not detector or not detector.getPlayersInRange then
+        clearMarkers()
+        return
+    end
+    local getPlayer = detector.getPlayer or detector.getPlayerPos
+    local ok, nearby = pcall(detector.getPlayersInRange, MARKER_RANGE)
+    if not getPlayer or not ok or type(nearby) ~= "table" then
+        clearMarkers()
+        return
+    end
+
+    local ownerName = type(owner.name) == "string" and owner.name:lower()
+    local visible = {}
+    for _, name in ipairs(nearby) do
+        local id = type(name) == "string" and name:lower()
+        if id and id ~= ownerName and roster[id] then
+            local found, pos = pcall(getPlayer, name)
+            if found and type(pos) == "table" and type(pos.x) == "number"
+                and type(pos.y) == "number" and type(pos.z) == "number"
+                and (not owner.uuid or pos.uuid ~= owner.uuid)
+                and (not owner.dimension or not pos.dimension or owner.dimension == pos.dimension) then
+                local distance = (pos.x-owner.x)^2 + (pos.y-owner.y)^2 + (pos.z-owner.z)^2
+                if distance > 0 and distance <= MARKER_RANGE^2 then
+                    local marker = markers[id]
+                    if marker then
+                        marker.setX(pos.x)
+                        marker.setY(pos.y + 2.3)
+                        marker.setZ(pos.z)
+                    else
+                        markers[id] = overlay.createCircle({
+                            gui = false, x = pos.x, y = pos.y + 2.3, z = pos.z,
+                            radius = 0.12, color = C.green
+                        })
+                    end
+                    visible[id] = true
+                end
+            end
+        end
+    end
+    for name, marker in pairs(markers) do
+        if not visible[name] then removeMarker(name, marker) end
+    end
+end
+
+local function notify(message)
+    state.notice = message
+    state.noticeUntil = os.clock() + 3
+end
+
+local function bar(value, maximum, size)
+    maximum = math.max(maximum or 1, 1)
+
+    local ratio = math.max(
+        0, math.min(1, value / maximum)
+    )
+
+    local filled = math.floor(ratio * size + 0.5)
+
+    return "[" ..
+        string.rep("|", filled) ..
+        string.rep(".", size - filled) ..
+        "]"
+end
+
+local function heading(yaw)
+    return (yaw + 180) % 360
+end
+
+local function direction(yaw)
+    local dirs = {
+        "N", "NE", "E", "SE",
+        "S", "SW", "W", "NW"
+    }
+
+    local index =
+        math.floor((heading(yaw) + 22.5) / 45) % 8
+
+    return dirs[index + 1]
+end
+
+local function uptime()
+    local t = math.floor(os.clock() - start)
+
+    return string.format(
+        "%02d:%02d:%02d",
+        math.floor(t / 3600),
+        math.floor(t / 60) % 60,
+        t % 60
+    )
+end
+
+local function nightVision()
+    return nv.isNightVisionEnabled()
+end
+
+local function toggleNightVision()
+    nv.enableNightVision(not nightVision())
+
+    notify(
+        nightVision()
+        and "NIGHT VISION ENABLED"
+        or "NIGHT VISION DISABLED"
+    )
+end
+
+--========================================
+-- CREATE HUD ELEMENTS
+--========================================
+
+create("title", X, Y, "", C.cyan)
+create("subtitle", X, Y + LINE, "", C.gray)
+
+for i = 1, 12 do
+    create(
+        "line" .. i,
+        X,
+        Y + (i + 2) * LINE,
+        "",
+        C.cyan
+    )
+end
+
+create("status", X, Y + 16 * LINE, "", C.green)
+create("warning", X, Y + 17 * LINE, "", C.red)
+create("notice", X, Y + 18 * LINE, "", C.yellow)
+
+--========================================
+-- BOOT SEQUENCE
+--========================================
+
+local function boot()
+    clear()
+
+    set("title", "N E X C O R E")
+    set("subtitle", "VISION OS v1.0")
+
+    local checks = {
+        "Initializing overlay...",
+        "Loading telemetry...",
+        "Loading night vision...",
+        "Initializing hotkeys...",
+        "Checking modem...",
+        "Starting interface..."
+    }
+
+    for i, message in ipairs(checks) do
+        set("line" .. i, message)
+        sleep(0.35)
+        set("line" .. i, message .. " OK")
+    end
+
+    set("line8", "SYSTEM INITIALIZED")
+    set("status", "WELCOME, " .. sg.getOwner().name)
+
+    sleep(1.5)
+    clear()
+end
+
+--========================================
+-- STANDARD HUD
+--========================================
+
+local function standard(p, speed)
+    set("line1", "HEALTH")
+
+    set("line2",
+        bar(p.health, p.maxHealth, 16)
+        .. string.format(" %.0f/%.0f",
+            p.health, p.maxHealth)
+    )
+
+    local oxygen =
+        p.airSupply / math.max(p.maxAirSupply, 1)
+
+    set("line3", "OXYGEN")
+
+    set("line4",
+        bar(p.airSupply, p.maxAirSupply, 16)
+        .. string.format(" %.0f%%", oxygen * 100)
+    )
+
+    set("line5", string.format(
+        "HEADING: %s %.1f",
+        direction(p.yaw), heading(p.yaw)
+    ))
+
+    set("line6", string.format(
+        "SPEED: %.2f b/s", speed
+    ))
+
+    set("line7", string.format("X: %.2f", p.x))
+    set("line8", string.format("Y: %.2f", p.y))
+    set("line9", string.format("Z: %.2f", p.z))
+
+    set("line10",
+        "NV: " .. (nightVision() and "ON" or "OFF")
+    )
+
+    set("line11", "UPTIME: " .. uptime())
+    set("line12", "NUM - : CHANGE PAGE")
+end
+
+--========================================
+-- NAVIGATION HUD
+--========================================
+
+local function navigation(p, speed)
+    set("line1", "NAVIGATION SYSTEM")
+
+    set("line2", string.format(
+        "HEADING: %s %.1f",
+        direction(p.yaw), heading(p.yaw)
+    ))
+
+    set("line3", string.format(
+        "PITCH: %.1f", p.pitch
+    ))
+
+    set("line4", string.format("X: %.3f", p.x))
+    set("line5", string.format("Y: %.3f", p.y))
+    set("line6", string.format("Z: %.3f", p.z))
+
+    set("line7", string.format(
+        "VELOCITY: %.2f b/s", speed
+    ))
+
+    set("line8", "DIMENSION:")
+    set("line9", tostring(p.dimension))
+    set("line10", "WAYPOINT: NOT SET")
+    set("line11", "")
+    set("line12", "NUM - : CHANGE PAGE")
+end
+
+--========================================
+-- DIAGNOSTICS HUD
+--========================================
+
+local function diagnostics(p)
+    set("line1", "SYSTEM DIAGNOSTICS")
+    set("line2", "OVERLAY: ONLINE")
+    set("line3", "TELEMETRY: ONLINE")
+    set("line4", "HOTKEY: ONLINE")
+
+    set("line5",
+        "NIGHT VISION: " ..
+        (nightVision() and "ON" or "OFF")
+    )
+
+    local modem = peripheral.find("modem")
+
+    set("line6",
+        "MODEM: " .. (modem and "READY" or "NONE")
+    )
+
+    set("line7", "OWNER: " .. p.name)
+    set("line8", "UPTIME: " .. uptime())
+
+    set("line9",
+        "UNDERWATER: " ..
+        (p.isUnderWater and "YES" or "NO")
+    )
+
+    set("line10",
+        "IN LAVA: " ..
+        (p.isInLava and "YES" or "NO")
+    )
+
+    set("line11", "VERSION: 1.0")
+    set("line12", "NUM - : CHANGE PAGE")
+end
+
+--========================================
+-- INTERACTIVE MENU
+--========================================
+
+local function drawMenu()
+    set("title", "NEXCORE CONTROL")
+    set("subtitle", "MAIN MENU")
+
+    for i = 1, 12 do
+        set("line" .. i, "")
+    end
+
+    for i, option in ipairs(menu) do
+        local prefix =
+            i == state.selected and "> " or "  "
+
+        set("line" .. i, prefix .. option)
+    end
+
+    set("line8", "TAP: NEXT OPTION")
+    set("line9", "HOLD: SELECT")
+    set("line10", "LONG HOLD: EXIT")
+    set("status", "MENU ACTIVE")
+    set("warning", "")
+end
+
+local function cyclePage()
+    state.page = state.page % #pages + 1
+    notify("MODE: " .. pages[state.page])
+end
+
+local function selectMenu()
+    local option = state.selected
+
+    if option == 1 then
+        state.menu = false
+
+    elseif option == 2 then
+        toggleNightVision()
+
+    elseif option == 3 then
+        cyclePage()
+        state.menu = false
+
+    elseif option == 4 then
+        state.menu = false
+        state.visible = false
+
+    elseif option == 5 then
+        state.menu = false
+        state.standby = true
+    end
+end
+
+--========================================
+-- LIVE TELEMETRY
+--========================================
+
+local function render()
+    if state.standby or not state.visible then
+        clear()
+        clearMarkers()
+        return
+    end
+
+    if state.menu then
+        clearMarkers()
+        drawMenu()
+
+        if os.clock() < state.noticeUntil then
+            set("notice", state.notice)
+        else
+            set("notice", "")
+        end
+
+        return
+    end
+
+    local p = sg.getOwner()
+    local markerOK = pcall(updateMarkers, p)
+    if not markerOK then pcall(clearMarkers) end
+
+    local speed = math.sqrt(
+        (p.dx or 0)^2 +
+        (p.dy or 0)^2 +
+        (p.dz or 0)^2
+    ) * 20
+
+    set("title", "N E X C O R E")
+    set("subtitle", "VISION // " .. pages[state.page])
+
+    if state.page == 1 then
+        standard(p, speed)
+
+    elseif state.page == 2 then
+        navigation(p, speed)
+
+    elseif state.page == 3 then
+        diagnostics(p)
+    end
+
+    local warning = ""
+
+    if p.health <= p.maxHealth * 0.25 then
+        warning = "WARNING: CRITICAL HEALTH"
+
+    elseif p.isInLava then
+        warning = "WARNING: LAVA DETECTED"
+
+    elseif p.airSupply < p.maxAirSupply * 0.25 then
+        warning = "WARNING: LOW OXYGEN"
+    end
+
+    set("warning", warning)
+
+    set("status",
+        warning == ""
+        and "ALL SYSTEMS NOMINAL"
+        or "ATTENTION REQUIRED"
+    )
+
+    if os.clock() < state.noticeUntil then
+        set("notice", state.notice)
+    else
+        set("notice", "")
+    end
+end
+
+local function hudLoop()
+    while true do
+        render()
+        sleep(0.1)
+    end
+end
+
+--========================================
+-- HOTKEY CONTROLLER
+--========================================
+
+local function controls()
+    while true do
+        local _, key, ms =
+            os.pullEvent("glasses_key_pressed")
+
+        if key == "key.keyboard.keypad.subtract" then
+
+            if state.standby then
+                state.standby = false
+                state.visible = true
+                notify("SYSTEM RESUMED")
+
+            elseif not state.visible then
+                state.visible = true
+                notify("HUD ENABLED")
+
+            elseif state.menu then
+
+                if ms < 250 then
+                    state.selected =
+                        state.selected % #menu + 1
+
+                elseif ms < 1500 then
+                    selectMenu()
+
+                else
+                    state.menu = false
+                end
+
+            elseif ms < 250 then
+                cyclePage()
+
+            elseif ms < 750 then
+                toggleNightVision()
+
+            elseif ms < 1500 then
+                state.menu = true
+                state.selected = 1
+
+            elseif ms < 2500 then
+                state.visible = false
+
+            else
+                state.standby = true
+            end
+        end
+    end
+end
+
+--========================================
+-- SYSTEM START
+--========================================
+
+term.clear()
+term.setCursorPos(1, 1)
+
+print("NEXCORE VISION OS")
+print("Version 1.0 - Offline Roster Test")
+print("Initializing...")
+
+local ok, err = pcall(function()
+    boot()
+    parallel.waitForAny(hudLoop, controls)
+end)
+
+clear()
+pcall(clearMarkers)
+
+if not ok then
+    print(tostring(err))
+end
+
+print("NEXCORE OFFLINE")
