@@ -53,7 +53,7 @@ local f = assert(
     "AEGIS key missing"
 )
 
-local hex = f.readAll()
+local hex = (f.readAll() or ""):match("^%s*(.-)%s*$")
 f.close()
 
 assert(
@@ -139,7 +139,7 @@ local function loadState()
         and data.peer == PEER
         and validCounter(data.sent)
         and validCounter(data.received),
-        "Invalid transport state"
+        "Invalid transport state or ID pair. Existing counters preserved"
     )
 
     state = data
@@ -166,6 +166,16 @@ function M.initialize()
 
     return true
 
+end
+
+function M.prepare()
+    if not fs.exists(STATE_FILE) and not fs.exists(TEMP_FILE) and not fs.exists(BACKUP_FILE) then
+        print("No transport state exists for this computer.")
+        write("Initialize with a fresh shared key? Type fresh to confirm: ")
+        assert(read() == "fresh", "Transport initialization cancelled")
+        M.initialize()
+    end
+    return M.getStatus()
 end
 
 local function ensureState()

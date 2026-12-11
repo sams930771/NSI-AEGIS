@@ -30,14 +30,14 @@ Use `registry` for the registration terminal, `vision` for the glasses, or `cryp
 On both test computers, use the same two distinct CraftOS IDs. The defaults are server 4 and registry 5.
 
 ```text
-set nsi.aegis.server_id 14
-set nsi.aegis.registry_id 15
+set nsi.aegis.server_id 15
+set nsi.aegis.registry_id 17
 ```
 
-Use the actual IDs in place of 14 and 15. Configure the shared test key privately on both test endpoints and retain the existing peripheral assignments from the single-player build. For a separate deployment, use a fresh shared key and keep its transport state separate from the old deployment. The distribution contains source code only.
+The installer detects the local ID, asks for the peer ID and offers to save both. The manual commands above show the current AeroState test pair. Configure the shared test key privately on both test endpoints and retain the existing peripheral assignments from the single-player build. For a separate deployment, use a fresh shared key and keep its transport state separate from the old deployment. The distribution contains source code only.
 
 ## Compatibility
 
-The saved baseline had successful encrypted registration and credential checks in the prior chat. Verify registration, NFC issuance, proximity/PIN authentication, heartbeat and credential revocation on the target server using test records. Verify that existing databases remain readable after deployment using copies. The development configuration and installer still need those in-game checks. The original Vision OS has the existing HUD. The registered-civilian green marker was discussed and rendering was proven in the prior chat, but the HUD has no database lookup integration.
+The saved baseline had successful encrypted registration and credential checks in the prior chat. Verify registration, NFC issuance, proximity/PIN authentication, heartbeat and credential revocation on the target server using test records. Verify that existing databases remain readable after deployment using copies. Stop the server and run aegis_setup_test.lua to add only missing development records on a disposable test server. The facility record uses the configured registry ID. AEGIS prompts before first-time transport initialization. Use a fresh shared key for that prompt. Existing transport state is checked and preserved. The development configuration and installer still need in-game checks. The original Vision OS has the existing HUD. The registered-civilian green marker was discussed and rendering was proven in the prior chat, but the HUD has no database lookup integration.
 
 CCryptoLib source is pinned to `14489aa1ec408f8a07e1292be5ef91dfe8567c74`. Each bundled file matched its upstream Git blob.

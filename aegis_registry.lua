@@ -12,7 +12,7 @@ assert(os.getComputerID() == settings.get("nsi.aegis.registry_id", 5), "This is 
 local crypto = dofile("/aegis_crypto.lua")
 local citizens = dofile("/aegis_citizens.lua")
 
-crypto.getStatus()
+crypto.prepare()
 rednet.open("back")
 
 local pin

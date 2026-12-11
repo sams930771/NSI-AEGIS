@@ -4,11 +4,12 @@
 
 local VERSION = "1.7.0"
 local ROOT = "/aegis"
+local REGISTRY_ID = settings.get("nsi.aegis.registry_id", 5)
 local VISITOR_TIME = 86400000
 local crypto = dofile("/aegis_crypto.lua")
 
 assert(os.getComputerID() == settings.get("nsi.aegis.server_id", 4), "This is not the configured AEGIS server")
-crypto.getStatus()
+crypto.prepare()
 rednet.open("left")
 fs.makeDir(ROOT)
 
@@ -116,7 +117,7 @@ end
 
 local function permissions(badge)
     local r = credentials[badge]
-    local facility = facilities[5]
+    local facility = facilities[REGISTRY_ID]
     local result = {}
 
     if not r or not facility
@@ -169,8 +170,8 @@ local function process(m)
         local b = credentials[m.badge]
         r.found = b ~= nil
         r.permissions = permissions(m.badge)
-        r.facilityType = facilities[5]
-            and facilities[5].type
+        r.facilityType = facilities[REGISTRY_ID]
+            and facilities[REGISTRY_ID].type
 
         if b then
             r.status = b.status
