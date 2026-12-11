@@ -6,8 +6,16 @@
 --========================================
 
 local sg = smartglasses
-local overlay = sg.modules.overlay
-local nv = sg.modules.nightVision
+if not sg or not sg.modules then
+    printError("Run this program on the Smart Glasses terminal.")
+    return
+end
+local overlay = sg.modules["advancedperipherals:overlay"] or sg.modules.overlay
+if not overlay or not overlay.createText or not overlay.createCircle then
+    printError("Install the Overlay Module in the glasses' Modules slots, then try again.")
+    return
+end
+local nv = sg.modules["advancedperipherals:night_vision"] or sg.modules.nightVision
 
 local C = {
     cyan   = 0x39E5EC,
@@ -236,10 +244,14 @@ local function uptime()
 end
 
 local function nightVision()
-    return nv.isNightVisionEnabled()
+    return nv and nv.isNightVisionEnabled() or false
 end
 
 local function toggleNightVision()
+    if not nv then
+        notify("NIGHT VISION MODULE MISSING")
+        return
+    end
     nv.enableNightVision(not nightVision())
 
     notify(
