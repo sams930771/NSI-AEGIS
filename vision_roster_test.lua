@@ -161,6 +161,12 @@ local function updateMarkers(owner)
     end
     local getPlayer = detector.getPlayer or detector.getPlayerPos
     local ok, nearby = pcall(detector.getPlayersInRange, MARKER_RANGE)
+    if not ok and MARKER_RANGE > 32 then
+        ok, nearby = pcall(detector.getPlayersInRange, 32)
+    end
+    if not ok and MARKER_RANGE > 16 then
+        ok, nearby = pcall(detector.getPlayersInRange, 16)
+    end
     if not getPlayer or not ok or type(nearby) ~= "table" then
         clearMarkers()
         return
@@ -192,13 +198,8 @@ local function updateMarkers(owner)
                             gui = false, x = pos.x, y = pos.y + 2.3, z = pos.z,
                             radius = 0.12, color = C.green
                         }
-                        if overlay.createSphere then
-                            properties.sectors, properties.stacks = 12, 8
-                            markers[id] = overlay.createSphere(properties)
-                        else
-                            properties.relativeRotation = true
-                            markers[id] = overlay.createCircle(properties)
-                        end
+                        properties.relativeRotation = true
+                        markers[id] = overlay.createCircle(properties)
                     end
                     visible[id] = true
                 end
