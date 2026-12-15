@@ -270,8 +270,12 @@ local function drawScan(clock)
 end
 
 local function updateScan(candidate, nearby, clock)
-    for name in pairs(scannedNearby) do
-        if not nearby[name] then scannedNearby[name] = nil end
+    for name, seenAt in pairs(scannedNearby) do
+        if candidate == name then
+            scannedNearby[name] = clock
+        elseif not nearby[name] or clock - seenAt >= 1 then
+            scannedNearby[name] = nil
+        end
     end
     if scanResult and clock >= scanUntil then scanResult = nil end
     if not candidate or scannedNearby[candidate] or scanResult then
@@ -280,7 +284,7 @@ local function updateScan(candidate, nearby, clock)
         scanTarget, scanStarted = candidate, clock
     elseif clock - scanStarted >= 1.05 then
         scanResult, scanUntil = roster[candidate], clock + 4
-        scannedNearby[candidate] = true
+        scannedNearby[candidate] = clock
         scanTarget = nil
     end
     drawScan(clock)
@@ -292,6 +296,18 @@ local function clearScan()
 end
 
 
+
+local function scanAlignment(dx, dz, targetY, eyeY, fx, fy, fz)
+    local best = -1
+    local horizontal2 = dx * dx + dz * dz
+    local horizontalDot = dx * fx + dz * fz
+    for _, height in ipairs({0.5, 1.1, 1.65}) do
+        local dy = targetY + height - eyeY
+        local distance = math.sqrt(horizontal2 + dy * dy)
+        if distance > 0 then best = math.max(best, (horizontalDot + dy * fy) / distance) end
+    end
+    return best
+end
 
 local function updateMarkers(owner)
     local clock = os.clock()
@@ -345,10 +361,9 @@ local function updateMarkers(owner)
                 if distance > 0 and distance <= 16 then
                     inScanRange[id] = true
                     local dx, dz = pos.x - owner.x, pos.z - owner.z
-                    local dy = pos.y + 1.5 - owner.y - (tonumber(owner.eyeHeight) or 1.62)
-                    local length = math.sqrt(dx * dx + dy * dy + dz * dz)
-                    local alignment = length > 0 and (dx * fx + dy * fy + dz * fz) / length or 0
-                    if alignment >= 0.92 and (not bestAngle or alignment > bestAngle) then
+                    local eyeY = owner.y + (tonumber(owner.eyeHeight) or 1.62)
+                    local alignment = scanAlignment(dx, dz, pos.y, eyeY, fx, fy, fz)
+                    if alignment >= 0.85 and (not bestAngle or alignment > bestAngle) then
                         candidate, bestAngle = id, alignment
                     end
                 end
