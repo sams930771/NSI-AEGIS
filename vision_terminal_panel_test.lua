@@ -1317,34 +1317,7 @@ local function controls()
 end
 
 --========================================
--- SYSTEM START
---========================================
-
-term.clear()
-term.setCursorPos(1, 1)
-
-print("NEXCORE VISION OS")
-print("Proximity ID Scan - Test Build")
-print("Initializing...")
-
-local ok, err = pcall(function()
-    boot()
-    parallel.waitForAny(hudLoop, controls, interfaceInput)
-end)
-
-clear()
-pcall(clearMarkers)
-pcall(clearScan)
-pcall(clearProjection)
-closeSupply()
-closeInput()
-
-if not ok then
-    print(tostring(err))
-end
-
-print("NEXCORE OFFLINE")
-
+-- TERMINAL TOOL PANEL
 local function runToolPanel(tool)
     local native = term.current()
     local columns, rows = native.getSize()
@@ -1368,6 +1341,7 @@ local function runToolPanel(tool)
     local x, y = math.floor((screenW - width) / 2), math.floor((screenH - height) / 2)
     local objects, cells, previous = {}, {}, {}
     local finished, panelVisible = false, true
+    local programSucceeded = false
     local function remember(object)
         objects[#objects + 1] = object
         return object
@@ -1426,15 +1400,17 @@ local function runToolPanel(tool)
                 caret.setY(y + (cy - 1) * cellH)
             end
             caret.setContent(blinking and within and "_" or "")
-            if finished then hint.setContent("Finished - Esc: close") end
+            if finished then hint.setContent(programSucceeded and "Finished - Esc: return to HUD"
+                or "Tool error - Esc: return to HUD") end
             end
             sleep(0.1)
         end
     end
     local function program()
         term.redirect(buffer)
-        local ok, err = pcall(shell.run, tool.file)
-        if not ok then buffer.write(tostring(err)) end
+        local ok, result = pcall(shell.run, tool.file)
+        programSucceeded = ok and result == true
+        if not ok then buffer.write(tostring(result)) end
         term.redirect(native)
         finished = true
         while true do os.pullEvent("vision_panel_wait") end
@@ -1461,19 +1437,59 @@ local function runToolPanel(tool)
             pcall(object.setEnabled, false)
         end
     end
-    if not ok and tostring(err) ~= "Terminated" then printError(tostring(err)) end
+    if not ok then error(err, 0) end
+    return programSucceeded
 end
 
 
-if toolToLaunch then
-    local file = toolToLaunch.file
-    print("Launching " .. file)
-    if not fs.exists(file) or fs.isDir(file) then
-        printError("Tool file missing: " .. file)
-    elseif toolToLaunch.mode == "panel" then
-        runToolPanel(toolToLaunch)
+local function clearHud()
+    clear()
+    pcall(clearMarkers)
+    pcall(clearScan)
+    pcall(clearProjection)
+    closeSupply()
+    closeInput()
+end
+
+local function runSelectedTool(tool)
+    if not fs.exists(tool.file) or fs.isDir(tool.file) then
+        error("Tool file missing: " .. tool.file, 0)
+    elseif tool.mode == "panel" then
+        return runToolPanel(tool)
     else
-        shell.run(file)
+        return shell.run(tool.file)
     end
 end
 
+local function runVision()
+    boot()
+    while true do
+        parallel.waitForAny(hudLoop, controls, interfaceInput)
+        local tool = toolToLaunch
+        toolToLaunch = nil
+        clearHud()
+        if not tool then return end
+
+        local native = term.current()
+        local ok, result = pcall(runSelectedTool, tool)
+        term.redirect(native)
+        if not ok and tostring(result) == "Terminated" then return end
+        state.visible, state.standby, state.menu = true, false, false
+        lastPosition = nil
+        if ok and result then
+            notify("TOOL CLOSED")
+        else
+            if not ok then printError(tostring(result)) end
+            notify("TOOL ERROR - HUD RESUMED")
+        end
+    end
+end
+
+term.clear()
+term.setCursorPos(1, 1)
+print("NEXCORE VISION OS")
+print("Terminal Tools - Test Build")
+local ok, err = pcall(runVision)
+clearHud()
+if not ok and tostring(err) ~= "Terminated" then printError(tostring(err)) end
+print("NEXCORE OFFLINE")
