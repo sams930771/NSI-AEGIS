@@ -1476,6 +1476,9 @@ local function runVision()
         if not ok and tostring(result) == "Terminated" then return end
         state.visible, state.standby, state.menu = true, false, false
         lastPosition = nil
+        scannedNearby = {}
+        nextRosterRead = 0
+        nextMarkerUpdate = 0
         if ok and result then
             notify("TOOL CLOSED")
         else
