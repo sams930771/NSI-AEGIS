@@ -756,9 +756,25 @@ local function supplyRequest(path, body)
     else
         ok, data, detail, failed = pcall(http.get, options)
     end
-    if not ok or not data then
-        if failed then failed.close() end
-        return nil, ok and tostring(detail or "Base Control unavailable") or "HTTP request failed"
+    if not ok then return nil, "HTTP error: " .. tostring(data) end
+    if not data then
+        if failed then
+            local status = failed.getResponseCode()
+            local readOK, raw = pcall(failed.readAll)
+            failed.close()
+            if readOK and raw then
+                local parsed, response = pcall(textutils.unserializeJSON, raw)
+                if parsed and type(response) == "table" then
+                    local message = response.error or response.message
+                    if type(message) == "string" and message ~= "" then
+                        return nil, "HTTP " .. tostring(status) .. ": " .. message
+                    end
+                end
+            end
+            return nil, "Base Control HTTP " .. tostring(status)
+        end
+        if body then return nil, "Delivery unconfirmed: " .. tostring(detail or "no reply") end
+        return nil, tostring(detail or "Base Control unavailable")
     end
     local readOK, raw = pcall(data.readAll)
     data.close()
@@ -874,11 +890,12 @@ local function drawSupply()
     elseif supply.mode == "quantity" or supply.mode == "confirm" then
         lines[3] = supply.item.label:sub(1, 23)
         lines[4] = "Quantity: " .. supply.quantity
-        lines[5] = "To: " .. supply.owner:sub(1, 18)
+        lines[5] = "Send to " .. supply.owner:sub(1, 16)
         lines[7] = supply.mode == "quantity" and "Scroll to change amount" or "Confirm delivery?"
         lines[8] = supply.mode == "quantity" and "Click / Enter: review" or "Click / Enter: send"
         lines[9] = "Esc: back"
     else
+        lines[2] = supply.resultHeading
         local message = supply.result or "No reply"
         for i = 1, 4 do
             lines[i + 2] = message:sub((i - 1) * 23 + 1, i * 23)
@@ -958,9 +975,10 @@ local function supplyInput(event, value)
             player = supply.manager, name = supply.item.id, count = supply.quantity
         })
         if supply ~= session then return end
-        local message = reply and reply.message or err
+        local message = reply and (reply.message or reply.error) or err
         supply.result = tostring(message or (reply and reply.ok and "Request accepted. Check inventory."
             or "Result unknown. Check inventory before trying again.")):gsub("[%c]", " "):sub(1, 92)
+        supply.resultHeading = reply and reply.ok == true and "BASE CONTROL REPLY" or "DELIVERY NOT CONFIRMED"
         supply.mode = "result"
     elseif supply.mode == "result" and select then
         openSupply()
