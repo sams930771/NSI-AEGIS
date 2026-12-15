@@ -489,6 +489,47 @@ create("notice", X, Y + 17 * LINE, "", C.yellow)
 -- BOOT SEQUENCE
 --========================================
 
+local wearerCache = {}
+local function validPlayerName(name)
+    return type(name) == "string" and #name >= 3 and #name <= 16
+        and name:match("^[%w_]+$") and name:lower() ~= "player"
+end
+
+local function wearerName(owner, candidates)
+    if not owner then return end
+    local uuid = type(owner.uuid) == "string" and owner.uuid:lower()
+    if uuid and wearerCache.uuid == uuid and wearerCache.name then return wearerCache.name end
+    if validPlayerName(owner.username) then return owner.username end
+    if validPlayerName(owner.playerName) then return owner.playerName end
+    if not uuid then return validPlayerName(owner.name) and owner.name or nil end
+
+    local now = os.clock()
+    if not candidates and wearerCache.uuid == uuid and now < (wearerCache.retry or 0) then return end
+    local detector = peripheral.find("player_detector") or peripheral.find("playerDetector")
+    local getPlayer = detector and (detector.getPlayer or detector.getPlayerPos)
+    if getPlayer then
+        local names = candidates
+        if not names and detector.getPlayersInRange then
+            local ok, nearby = pcall(detector.getPlayersInRange, 4)
+            if ok and type(nearby) == "table" then names = nearby end
+        end
+        for _, name in ipairs(names or {}) do
+            if validPlayerName(name) then
+                local ok, player = pcall(getPlayer, name)
+                if ok and type(player) == "table" and type(player.uuid) == "string"
+                    and player.uuid:lower() == uuid then
+                    wearerCache = {uuid = uuid, name = name}
+                    return name
+                end
+            end
+        end
+    end
+    if validPlayerName(owner.name) then return owner.name end
+    wearerCache = {uuid = uuid, retry = now + 1}
+end
+
+local greetedWearer
+
 local function boot()
     clear()
 
@@ -511,7 +552,10 @@ local function boot()
     end
 
     set("line8", "SYSTEM INITIALIZED")
-    set("status", "WELCOME, " .. sg.getOwner().name)
+    local owner = sg.getOwner()
+    local name = wearerName(owner)
+    if name then greetedWearer = owner.uuid or name end
+    set("status", name and ("WELCOME, " .. name) or "VISION READY")
 
     sleep(1.5)
     clear()
@@ -627,7 +671,7 @@ local function diagnostics(p)
         "MODEM: " .. (modem and "READY" or "NONE")
     )
 
-    set("line7", "OWNER: " .. p.name)
+    set("line7", "OWNER: " .. (wearerName(p) or "UNRESOLVED"))
     set("line8", "UPTIME: " .. uptime())
 
     set("line9",
@@ -823,24 +867,13 @@ local function resolveManager(pool, player)
 end
 
 local function supplyPlayer(pool, owner)
-    if not owner then return end
-    local configured = settings.get("nexcore.supply.player")
-    if type(configured) == "string" and configured:match("^[%w_]+$") then
-        return configured
-    end
-    local name = owner.username or owner.playerName or owner.name
-    if resolveManager(pool, name) then return name end
-
-    -- Some Smart Glasses builds return an entity type in owner.name.
-    local detector = peripheral.find("player_detector") or peripheral.find("playerDetector")
-    local getPlayer = detector and (detector.getPlayer or detector.getPlayerPos)
-    if type(owner.uuid) ~= "string" or not getPlayer then return end
+    local candidates = {}
     for _, entry in ipairs(pool.players or {}) do
-        if entry.online == true and type(entry.owner) == "string" then
-            local ok, player = pcall(getPlayer, entry.owner)
-            if ok and type(player) == "table" and player.uuid == owner.uuid then return entry.owner end
+        if entry.online == true and validPlayerName(entry.owner) then
+            candidates[#candidates + 1] = entry.owner
         end
     end
+    return wearerName(owner, candidates)
 end
 
 local function openSupply()
@@ -908,7 +941,7 @@ local function drawSupply()
         end
         if #supply.matches == 0 then lines[3] = "No matching stock" end
         lines[8] = searching and "TYPE / ENTER: RESULTS" or "/ SEARCH / SCROLL"
-        lines[9] = searching and "Esc: cancel search" or (supply.manager and "Click / Enter: select" or (supply.owner and "Manager offline or absent" or "Set nexcore.supply.player"))
+        lines[9] = searching and "Esc: cancel search" or (supply.manager and "Click / Enter: select" or (supply.owner and "Manager offline or absent" or "Wearer not identified"))
     elseif supply.mode == "quantity" or supply.mode == "confirm" then
         lines[3] = supply.item.label:sub(1, 23)
         lines[4] = "Quantity: " .. supply.quantity
@@ -1130,6 +1163,13 @@ local function render()
     end
 
     local p = sg.getOwner()
+    if not p then return end
+    local identified = wearerName(p)
+    local identity = p.uuid or identified
+    if identified and identity ~= greetedWearer then
+        greetedWearer = identity
+        notify("WELCOME, " .. identified)
+    end
     local markerOK = pcall(updateMarkers, p)
     if not markerOK then pcall(clearMarkers); pcall(clearScan) end
 
