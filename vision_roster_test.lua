@@ -89,7 +89,10 @@ end
 
 -- Identification roster. A wireless provider can supply the same snapshot.
 local ROSTER_PATH = "/vision-roster.db"
-local MARKER_RANGE = 16
+local MARKER_RANGE = settings.get("nexcore.vision.marker_range", 48)
+if type(MARKER_RANGE) ~= "number" or not (MARKER_RANGE >= 1 and MARKER_RANGE < math.huge) then
+    MARKER_RANGE = 48
+end
 local ROSTER_LIMIT = 256 * 1024
 local ROSTER_LIFETIME = 4 * 60 * 60 * 1000
 local markers = {}
@@ -140,7 +143,7 @@ end
 local function updateMarkers(owner)
     local clock = os.clock()
     if clock < nextMarkerUpdate then return end
-    nextMarkerUpdate = clock + 0.25
+    nextMarkerUpdate = clock + 0.1
     local now = os.epoch("utc")
     if clock >= nextRosterRead then
         roster, expiresAt = loadRoster(readOfflineSnapshot, now)
@@ -177,14 +180,25 @@ local function updateMarkers(owner)
                 if distance > 0 and distance <= MARKER_RANGE^2 then
                     local marker = markers[id]
                     if marker then
-                        marker.setX(pos.x)
-                        marker.setY(pos.y + 2.3)
-                        marker.setZ(pos.z)
+                        if marker.setPos then
+                            marker.setPos(pos.x, pos.y + 2.3, pos.z)
+                        else
+                            marker.setX(pos.x)
+                            marker.setY(pos.y + 2.3)
+                            marker.setZ(pos.z)
+                        end
                     else
-                        markers[id] = overlay.createCircle({
+                        local properties = {
                             gui = false, x = pos.x, y = pos.y + 2.3, z = pos.z,
                             radius = 0.12, color = C.green
-                        })
+                        }
+                        if overlay.createSphere then
+                            properties.sectors, properties.stacks = 12, 8
+                            markers[id] = overlay.createSphere(properties)
+                        else
+                            properties.relativeRotation = true
+                            markers[id] = overlay.createCircle(properties)
+                        end
                     end
                     visible[id] = true
                 end
@@ -639,3 +653,4 @@ if not ok then
 end
 
 print("NEXCORE OFFLINE")
+
