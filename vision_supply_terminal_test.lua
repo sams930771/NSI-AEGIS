@@ -858,8 +858,9 @@ local function drawSupply()
     local lines = {"SUPPLY TERMINAL"}
     if supply.mode == "loading" or supply.mode == "sending" then
         lines[3] = supply.mode == "loading" and "Loading stock..." or "Requesting delivery..."
-    elseif supply.mode == "browse" then
-        lines[2] = "Search: " .. supply.query:sub(-16)
+    elseif supply.mode == "browse" or supply.mode == "search" then
+        local searching = supply.mode == "search"
+        lines[2] = "Search: " .. supply.query:sub(-15) .. (searching and "_" or "")
         local start = math.max(1, supply.selected - 4)
         for i = start, math.min(start + 4, #supply.matches) do
             local item = supply.matches[i]
@@ -868,8 +869,8 @@ local function drawSupply()
                 .. item.label:sub(1, math.max(7, 21 - #count)) .. " " .. count
         end
         if #supply.matches == 0 then lines[3] = "No matching stock" end
-        lines[8] = supply.manager and "TYPE / SCROLL / SELECT" or "No linked online manager"
-        lines[9] = "Esc: back"
+        lines[8] = searching and "TYPE / ENTER: RESULTS" or "/ SEARCH / SCROLL"
+        lines[9] = searching and "Esc: cancel search" or (supply.manager and "Click / Enter: select" or "No linked online manager")
     elseif supply.mode == "quantity" or supply.mode == "confirm" then
         lines[3] = supply.item.label:sub(1, 23)
         lines[4] = "Quantity: " .. supply.quantity
@@ -891,7 +892,22 @@ end
 local function supplyInput(event, value)
     local select = (event == "key" and value == keys.enter)
         or (event == "player_mouse_click" and value == 0)
-    local edit = event == "char" and type(value) == "string" and value:match("^[%w _:%-]+$")
+    local keyName = event == "key" and keys.getName and keys.getName(value)
+    local edit
+    if event == "char" or event == "paste" then
+        if type(value) == "string" and value:match("^[%w _:%-]+$") then
+            if event ~= "char" or supply.lastSearchKey ~= value:lower()
+                or os.clock() - supply.lastSearchKeyTime > 0.15 then
+                edit = value
+            end
+        end
+        supply.lastSearchKey = nil
+    elseif keyName == "space" or (keyName and keyName:match("^[%w]$")) then
+        edit = keyName == "space" and " " or keyName
+        supply.lastSearchKey, supply.lastSearchKeyTime = edit, os.clock()
+    elseif event == "key_up" then
+        supply.lastSearchKey = nil
+    end
     local backspace = event == "key" and value == keys.backspace
     local delta = 0
     if event == "player_mouse_scroll" and type(value) == "number" and value ~= 0 then
@@ -900,12 +916,25 @@ local function supplyInput(event, value)
     elseif event == "key" and value == keys.up then delta = -1 end
 
     if event == "key" and value == keys.escape then
-        if supply.mode == "confirm" then supply.mode = "quantity"
+        if supply.mode == "search" then
+            supply.query, supply.mode = supply.previousQuery or "", "browse"
+            filterSupply()
+        elseif supply.mode == "confirm" then supply.mode = "quantity"
         elseif supply.mode == "quantity" then supply.mode = "browse"
         else closeSupply() end
-    elseif supply.mode == "browse" then
+    elseif supply.mode == "search" then
         if edit or backspace then
-            supply.query = edit and (supply.query .. value):sub(1, 36) or supply.query:sub(1, -2)
+            supply.query = edit and (supply.query .. edit):sub(1, 36) or supply.query:sub(1, -2)
+            filterSupply()
+        elseif select or delta ~= 0 then
+            supply.mode = "browse"
+        end
+    elseif supply.mode == "browse" then
+        if keyName == "slash" or (event == "char" and value == "/") then
+            supply.previousQuery, supply.mode = supply.query, "search"
+        elseif edit or backspace then
+            supply.previousQuery, supply.mode = supply.query, "search"
+            supply.query = edit and (supply.query .. edit):sub(1, 36) or supply.query:sub(1, -2)
             filterSupply()
         elseif delta ~= 0 then
             supply.selected = math.max(1, math.min(#supply.matches, supply.selected + delta))
