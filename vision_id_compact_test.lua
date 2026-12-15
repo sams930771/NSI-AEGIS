@@ -201,6 +201,7 @@ local function scanObject(id, spec, rectangle)
         object.setY(spec.y)
         if rectangle then
             if object.setSizeX then object.setSizeX(spec.sizeX) end
+            if object.setSizeY then object.setSizeY(spec.sizeY) end
         else
             object.setContent(spec.content)
         end
@@ -238,27 +239,32 @@ local function drawScan(clock)
             text("scanPercent", w / 2, y + 10, string.format("%d%%", math.floor(progress * 100)), C.green, true)
         end
     elseif scanResult and clock < scanUntil then
-        local width, height = 112, 69
+        local rows = {
+            {text = "AEGIS ID", color = C.green}
+        }
+        local function addRows(value, color)
+            while #value > 14 do
+                local first = value:sub(1, 15):match("^(.*)%s+")
+                if not first or #first == 0 then first = value:sub(1, 14) end
+                rows[#rows + 1] = {text = first, color = color}
+                value = value:sub(#first + 1):match("^%s*(.*)$")
+            end
+            if value ~= "" then rows[#rows + 1] = {text = value, color = color} end
+        end
+        addRows(scanResult.name, C.white)
+        addRows(scanResult.role, C.gray)
+
+        local longest = 0
+        for _, row in ipairs(rows) do longest = math.max(longest, #row.text) end
+        local width = longest * 6 + 12
+        local height = #rows * 10 + 10
         local left = math.max(4, w - width - 8)
         local y = math.max(8, math.min(math.floor(h * 0.36), h - height - 8))
-        local function splitLabel(value)
-            if #value <= 16 then return value, "" end
-            local first = value:sub(1, 17):match("^(.*)%s+")
-            if first and #first > 0 and #value - #first - 1 <= 16 then
-                return first, value:sub(#first + 1):match("^%s*(.*)$")
-            end
-            return value:sub(1, 16), value:sub(17, 32)
-        end
-        local name, nameRest = splitLabel(scanResult.name)
-        local role, roleRest = splitLabel(scanResult.role)
         rect("resultBackground", left + width / 2, y + height / 2, width, height, 0x091520, 0.85)
         rect("resultRule", left + width - 1, y + height / 2, 2, height, C.green, 1)
-        text("resultLabel", left + 7, y + 6, "AEGIS / ID", C.green)
-        text("resultName", left + 7, y + 18, name, C.white)
-        text("resultNameRest", left + 7, y + 27, nameRest, C.white)
-        text("resultRoleLabel", left + 7, y + 39, "ROLE", C.gray)
-        text("resultRole", left + 7, y + 49, role, C.white)
-        text("resultRoleRest", left + 7, y + 58, roleRest, C.white)
+        for i, row in ipairs(rows) do
+            text("resultRow" .. i, left + 6, y + 5 + (i - 1) * 10, row.text, row.color)
+        end
     end
 end
 
