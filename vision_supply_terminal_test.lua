@@ -822,6 +822,27 @@ local function resolveManager(pool, player)
     return manager
 end
 
+local function supplyPlayer(pool, owner)
+    if not owner then return end
+    local configured = settings.get("nexcore.supply.player")
+    if type(configured) == "string" and configured:match("^[%w_]+$") then
+        return configured
+    end
+    local name = owner.username or owner.playerName or owner.name
+    if resolveManager(pool, name) then return name end
+
+    -- Some Smart Glasses builds return an entity type in owner.name.
+    local detector = peripheral.find("player_detector") or peripheral.find("playerDetector")
+    local getPlayer = detector and (detector.getPlayer or detector.getPlayerPos)
+    if type(owner.uuid) ~= "string" or not getPlayer then return end
+    for _, entry in ipairs(pool.players or {}) do
+        if entry.online == true and type(entry.owner) == "string" then
+            local ok, player = pcall(getPlayer, entry.owner)
+            if ok and type(player) == "table" and player.uuid == owner.uuid then return entry.owner end
+        end
+    end
+end
+
 local function openSupply()
     supply = {mode = "loading", query = "", items = {}, matches = {}, selected = 1}
     local session = supply
@@ -833,7 +854,8 @@ local function openSupply()
         return
     end
     local owner = sg.getOwner()
-    supply.owner = owner and owner.name
+    supply.owner = supplyPlayer(pool, owner)
+    supply.wearer = owner and (owner.uuid or owner.username or owner.playerName or owner.name)
     supply.manager = resolveManager(pool, supply.owner)
     for _, item in ipairs(pool.storage) do
         if type(item.name) == "string" and type(item.count) == "number" and item.count >= 1 then
@@ -886,7 +908,7 @@ local function drawSupply()
         end
         if #supply.matches == 0 then lines[3] = "No matching stock" end
         lines[8] = searching and "TYPE / ENTER: RESULTS" or "/ SEARCH / SCROLL"
-        lines[9] = searching and "Esc: cancel search" or (supply.manager and "Click / Enter: select" or "No linked online manager")
+        lines[9] = searching and "Esc: cancel search" or (supply.manager and "Click / Enter: select" or (supply.owner and "Manager offline or absent" or "Set nexcore.supply.player"))
     elseif supply.mode == "quantity" or supply.mode == "confirm" then
         lines[3] = supply.item.label:sub(1, 23)
         lines[4] = "Quantity: " .. supply.quantity
@@ -966,7 +988,8 @@ local function supplyInput(event, value)
     elseif supply.mode == "confirm" and select then
         local session = supply
         local owner = sg.getOwner()
-        if not owner or owner.name ~= supply.owner then
+        local wearer = owner and (owner.uuid or owner.username or owner.playerName or owner.name)
+        if not wearer or wearer ~= supply.wearer then
             supply.mode, supply.result = "result", "Glasses wearer changed. Reload Supply Terminal."
             return
         end
