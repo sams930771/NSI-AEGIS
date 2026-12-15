@@ -90,7 +90,7 @@ end
 -- Identification roster. A wireless provider can supply the same snapshot.
 local ROSTER_PATH = "/vision-roster.db"
 local MARKER_RANGE = 16
-local ROSTER_LIMIT = 16384
+local ROSTER_LIMIT = 256 * 1024
 local ROSTER_LIFETIME = 4 * 60 * 60 * 1000
 local markers = {}
 local roster = {}
@@ -112,7 +112,7 @@ local function loadRoster(provider, now)
     if not ok or type(snapshot) ~= "table" or snapshot.version ~= 1
         or type(snapshot.expiresAt) ~= "number" or not (snapshot.expiresAt > now)
         or snapshot.expiresAt > now + ROSTER_LIFETIME
-        or type(snapshot.players) ~= "table" or #snapshot.players > 128 then
+        or type(snapshot.players) ~= "table" then
         return {}, 0
     end
     local eligible = {}
