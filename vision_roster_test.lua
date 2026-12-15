@@ -140,6 +140,16 @@ local function clearMarkers()
     for name, marker in pairs(markers) do removeMarker(name, marker) end
 end
 
+-- The circle is in the XY plane. The renderer applies Y then X rotation.
+local atan2 = math.atan2 or math.atan
+local function faceViewer(owner, x, y, z)
+    local dx = owner.x - x
+    local dy = owner.y + (tonumber(owner.eyeHeight) or 1.62) - y
+    local dz = owner.z - z
+    local horizontal = math.sqrt(dx * dx + dz * dz)
+    return math.deg(atan2(-dy, horizontal)) % 360, math.deg(atan2(dx, dz)) % 360
+end
+
 local function updateMarkers(owner)
     local clock = os.clock()
     if clock < nextMarkerUpdate then return end
@@ -184,21 +194,24 @@ local function updateMarkers(owner)
                 and (not owner.dimension or not pos.dimension or owner.dimension == pos.dimension) then
                 local distance = (pos.x-owner.x)^2 + (pos.y-owner.y)^2 + (pos.z-owner.z)^2
                 if distance > 0 and distance <= MARKER_RANGE^2 then
+                    local y = pos.y + 2.3
+                    local rotX, rotY = faceViewer(owner, pos.x, y, pos.z)
                     local marker = markers[id]
                     if marker then
                         if marker.setPos then
-                            marker.setPos(pos.x, pos.y + 2.3, pos.z)
+                            marker.setPos(pos.x, y, pos.z)
                         else
                             marker.setX(pos.x)
-                            marker.setY(pos.y + 2.3)
+                            marker.setY(y)
                             marker.setZ(pos.z)
                         end
+                        marker.setRotX(rotX)
+                        marker.setRotY(rotY)
                     else
                         local properties = {
-                            gui = false, x = pos.x, y = pos.y + 2.3, z = pos.z,
-                            radius = 0.12, color = C.green
+                            gui = false, x = pos.x, y = y, z = pos.z,
+                            radius = 0.12, color = C.green, rotX = rotX, rotY = rotY
                         }
-                        properties.relativeRotation = true
                         markers[id] = overlay.createCircle(properties)
                     end
                     visible[id] = true
