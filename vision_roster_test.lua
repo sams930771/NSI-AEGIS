@@ -390,7 +390,7 @@ end
 -- NAVIGATION HUD
 --========================================
 
-local function navigation(p, speed)
+local function navigation(p, speed, verticalSpeed)
     set("line1", "NAVIGATION SYSTEM")
 
     set("line2", string.format(
@@ -407,13 +407,13 @@ local function navigation(p, speed)
     set("line6", string.format("Z: %.3f", p.z))
 
     set("line7", string.format(
-        "VELOCITY: %.2f b/s", speed
+        "SPEED: %.2f b/s", speed
     ))
 
     set("line8", "DIMENSION:")
     set("line9", tostring(p.dimension))
     set("line10", "WAYPOINT: NOT SET")
-    set("line11", "")
+    set("line11", string.format("VERTICAL: %+.2f b/s", verticalSpeed))
     set("line12", "NUM - : CHANGE PAGE")
 end
 
@@ -513,8 +513,20 @@ end
 -- LIVE TELEMETRY
 --========================================
 
+local lastPosition
+local function sampleMovement(p, now)
+    local previous = lastPosition
+    lastPosition = {x = p.x, y = p.y, z = p.z, dimension = p.dimension, time = now}
+    if not previous or previous.dimension ~= p.dimension then return 0, 0 end
+    local elapsed = now - previous.time
+    if elapsed <= 0 or elapsed > 1 then return 0, 0 end
+    local dx, dz = p.x - previous.x, p.z - previous.z
+    return math.sqrt(dx * dx + dz * dz) / elapsed, (p.y - previous.y) / elapsed
+end
+
 local function render()
     if state.standby or not state.visible then
+        lastPosition = nil
         clear()
         clearMarkers()
         return
@@ -537,11 +549,7 @@ local function render()
     local markerOK = pcall(updateMarkers, p)
     if not markerOK then pcall(clearMarkers) end
 
-    local speed = math.sqrt(
-        (p.dx or 0)^2 +
-        (p.dy or 0)^2 +
-        (p.dz or 0)^2
-    ) * 20
+    local speed, verticalSpeed = sampleMovement(p, os.clock())
 
     set("title", "N E X C O R E")
     set("subtitle", "VISION // " .. pages[state.page])
@@ -550,7 +558,7 @@ local function render()
         standard(p, speed)
 
     elseif state.page == 2 then
-        navigation(p, speed)
+        navigation(p, speed, verticalSpeed)
 
     elseif state.page == 3 then
         diagnostics(p)
