@@ -702,7 +702,9 @@ local function mechView(p, speed, warning)
         if not entry then
             local make = rectangle and overlay.createRectangle or overlay.createText
             if rectangle and not overlay.createRectangle then return end
-            mech[id] = {object = make(spec), spec = spec, visible = true}
+            local object = make(spec)
+            object.setEnabled(true)
+            mech[id] = {object = object, spec = spec, visible = true}
             return
         end
         if entry.spec.content ~= spec.content then entry.object.setContent(spec.content) end
@@ -735,7 +737,6 @@ local function mechView(p, speed, warning)
     local compassY = math.max(28, math.floor(h*0.15))
     local compassWidth = math.min(184, w-20)
     frame("compass", mid-compassWidth/2, compassY, compassWidth, 22)
-    text("brand", mid-compassWidth/2+6, compassY-10, "NEXCORE / VISION OS", C.white)
     local bearing = heading(p.yaw)
     local tickStep = math.max(6, math.floor((compassWidth-22)/8))
     for i = -4, 4 do
@@ -1389,7 +1390,12 @@ end
 local mechFailed = false
 local function showStandard(p, speed, warning)
     if not mechFailed then
-        if not mechActive then clear(); mechActive = true end
+        if not mechActive then
+            clear()
+            mechActive = true
+        end
+        -- This text object is already visible during boot on the glasses.
+        set("title", "NEXCORE / VISION OS")
         local ok, err = pcall(mechView, p, speed, warning)
         if ok then return end
         printError("Vision OS mech HUD: " .. tostring(err))
@@ -1520,6 +1526,7 @@ end
 
 local function hudLoop()
     local previousError
+    local nextSync = 0
     while not toolToLaunch do
         local ok, err = pcall(render)
         if not ok then
@@ -1534,6 +1541,11 @@ local function hudLoop()
             if previousError then
                 clear()
                 previousError = nil
+            end
+            local now = os.clock()
+            if overlay.update and now >= nextSync then
+                pcall(overlay.update)
+                nextSync = now + 1
             end
             sleep(0.1)
         end
@@ -1829,7 +1841,7 @@ end
 term.clear()
 term.setCursorPos(1, 1)
 print("NEXCORE VISION OS")
-print("Terminal Tools - Test Build")
+print("Mech HUD - Overlay Sync Test")
 local ok, err = pcall(runVision)
 clearHud()
 if not ok and tostring(err) ~= "Terminated" then
