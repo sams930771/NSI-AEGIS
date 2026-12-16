@@ -104,10 +104,8 @@ local function showChrome(visible, accent)
     end
 end
 
-local hideMech
 local mechActive = false
 local function clear()
-    if hideMech then hideMech() end
     mechActive = false
     showChrome(false)
     for _, element in pairs(elements) do
@@ -670,143 +668,53 @@ local function refreshDevices(now)
     deviceRows = rows
 end
 
-local mech = {}
-local mechW, mechH
-hideMech = function()
-    for _, entry in pairs(mech) do
-        if entry.visible then
-            entry.object.setEnabled(false)
-            entry.visible = false
-        end
-    end
-end
-
+local mechWidth
 local function mechView(p, speed, warning)
-    local w, h = 480, 270
+    local width = 480
     if overlay.getGuiSize then
-        local ok, width, height = pcall(overlay.getGuiSize)
-        if ok and type(width) == "number" and type(height) == "number" and width > 0 and height > 0 then
-            w, h = width, height
-        end
+        local ok, candidate = pcall(overlay.getGuiSize)
+        if ok and type(candidate) == "number" and candidate >= 240 then width = candidate end
     end
-    if w ~= mechW or h ~= mechH then
-        hideMech()
-        for _, entry in pairs(mech) do
-            if overlay.removeObject and entry.object.getId then overlay.removeObject(entry.object.getId()) end
-        end
-        mech, mechW, mechH = {}, w, h
-    end
-
-    local function draw(id, spec, rectangle)
-        local entry = mech[id]
-        if not entry then
-            local make = rectangle and overlay.createRectangle or overlay.createText
-            if rectangle and not overlay.createRectangle then return end
-            local object = make(spec)
-            object.setEnabled(true)
-            mech[id] = {object = object, spec = spec, visible = true}
-            return
-        end
-        if entry.spec.content ~= spec.content then entry.object.setContent(spec.content) end
-        if entry.spec.color ~= spec.color then entry.object.setColor(spec.color) end
-        if entry.spec.x ~= spec.x then entry.object.setX(spec.x) end
-        if entry.spec.y ~= spec.y then entry.object.setY(spec.y) end
-        if rectangle and entry.spec.sizeX ~= spec.sizeX then entry.object.setSizeX(spec.sizeX) end
-        if rectangle and entry.spec.sizeY ~= spec.sizeY then entry.object.setSizeY(spec.sizeY) end
-        if not entry.visible then entry.object.setEnabled(true) end
-        entry.spec, entry.visible = spec, true
-    end
-    local function text(id, x, y, value, color, centered)
-        draw(id, {gui=true, x=x, y=y, content=value, color=color, center=centered, shadow=true}, false)
-    end
-    local function rect(id, x, y, width, height, color, opacity)
-        draw(id, {gui=true, x=x+width/2, y=y+height/2, sizeX=width, sizeY=height,
-            color=color, opacity=opacity}, true)
-    end
-    local steel, dark = 0x687785, 0x111820
-    local function frame(id, x, y, width, height)
-        rect(id.."body", x, y, width, height, dark, 0.84)
-        rect(id.."top", x+3, y, width-6, 1, steel, 0.95)
-        rect(id.."left", x, y+3, 1, height-6, steel, 0.95)
-        rect(id.."foot", x+3, y+height-1, width-6, 1, steel, 0.75)
-        rect(id.."accent", x+width-12, y+2, 8, 2, C.amber, 0.85)
-    end
-    local mid = math.floor(w/2)
-    local left, side = 10, math.floor(h*0.29)
-    local right = w-101
-    local compassY = math.max(28, math.floor(h*0.15))
-    local compassWidth = math.min(184, w-20)
-    frame("compass", mid-compassWidth/2, compassY, compassWidth, 22)
-    local bearing = heading(p.yaw)
-    local tickStep = math.max(6, math.floor((compassWidth-22)/8))
-    for i = -4, 4 do
-        local x = mid+i*tickStep
-        local major = i%2 == 0
-        rect("bearingTick"..i, x, compassY+(major and 13 or 16), 1, major and 6 or 3, C.gray, 0.9)
-        if major then
-            local angle = (math.floor(bearing/15+0.5)*15+i*10)%360
-            text("bearingLabel"..i, x, compassY+3, direction(angle-180), C.white, true)
-        end
-    end
-    frame("heading", mid-24, compassY+24, 48, 13)
-    text("bearing", mid, compassY+26, string.format("%s %03d", direction(p.yaw), math.floor(bearing+0.5)%360), C.amber, true)
-
-    frame("vitals", left, side, 91, 91)
-    text("vitalsTitle", left+5, side+4, "VITALS", C.white)
-    text("hp", left+5, side+17, string.format("HP  %.0f/%.0f", p.health, p.maxHealth), C.white)
-    text("air", left+5, side+39, string.format("O2  %.0f%%", 100*p.airSupply/math.max(p.maxAirSupply,1)), C.white)
-    local function meter(id, y, fraction)
+    if not mechWidth then
+        create("mechCompass", math.floor(width / 2) - 35, 40, "", C.amber)
         for i = 1, 5 do
-            rect(id..i, left+5+(i-1)*16, y, 13, 3, i<=math.ceil(fraction*5) and C.cyan or steel, 0.9)
+            create("mechMotion" .. i, width - 103, 80 + (i - 1) * 10, "", i == 1 and C.amber or C.white)
         end
+    elseif width ~= mechWidth then
+        elements.mechCompass.setX(math.floor(width / 2) - 35)
+        for i = 1, 5 do elements["mechMotion" .. i].setX(width - 103) end
     end
-    meter("health", side+28, p.health/math.max(p.maxHealth,1))
-    meter("oxygen", side+50, p.airSupply/math.max(p.maxAirSupply,1))
-    text("nv", left+5, side+62, "NV  "..(nightVision() and "ON" or (nv and "READY" or "ABSENT")), C.amber)
-    text("uptime", left+5, side+76, uptime(), C.gray)
+    mechWidth = width
 
-    local available = math.max(0, math.floor((h*0.84-side-96-16)/10))
-    local limit = math.min(3, available)
-    local summaryCount = #deviceRows > limit and math.max(0, limit-1) or math.min(#deviceRows, limit)
-    if limit > 0 then
-        frame("devices", left, side+96, 91, 16+limit*10)
-        text("devicesTitle", left+5, side+99, "SYSTEM", C.white)
-    end
+    local angle = math.floor(heading(p.yaw) + 0.5) % 360
+    set("mechCompass", string.format("|   %s %03d   |", direction(p.yaw), angle))
+    set("mechMotion1", string.format("ALT %.1f  VEL %.1f", p.y, speed))
+    set("mechMotion2", string.format("PITCH  %+.0f", p.pitch))
+    set("mechMotion3", string.format("X  %.0f", p.x))
+    set("mechMotion4", string.format("Y  %.1f", p.y))
+    set("mechMotion5", string.format("Z  %.0f", p.z))
+
+    set("subtitle", "VITALS")
+    set("line1", string.format("HP %.0f/%.0f", p.health, p.maxHealth))
+    set("line2", bar(p.health, p.maxHealth, 10))
+    set("line3", string.format("O2 %.0f%%", 100*p.airSupply/math.max(1,p.maxAirSupply)))
+    set("line4", bar(p.airSupply, p.maxAirSupply, 10))
+    set("line5", "NV " .. (nightVision() and "ON" or (nv and "READY" or "ABSENT")))
+    set("line6", "UPTIME " .. uptime())
+    set("line7", "SYSTEM")
+    local count = #deviceRows > 3 and 2 or #deviceRows
     for i = 1, 3 do
-        local row = i <= summaryCount and deviceRows[i] or nil
-        local y = side+110+(i-1)*10
-        local more = limit > 0 and #deviceRows > limit and i == summaryCount+1
-        text("device"..i, left+5, y, row and (row.label:sub(1,9).." "..row.state)
-            or (more and ("+"..(#deviceRows-summaryCount)) or ""), row and row.state ~= "FOUND" and C.green or C.gray)
+        local device = i <= count and deviceRows[i]
+        local more = i == 3 and #deviceRows > 3
+        set("line" .. (i + 7), device and (device.label .. " " .. device.state)
+            or (more and ("+" .. (#deviceRows - count)) or ""))
+        tintLine(i + 7, device and device.state ~= "FOUND" and C.green or C.gray)
     end
-
-    local function gauge(id, x, title, value, bottom, top, format)
-        frame(id, x, side, 43, 91)
-        text(id.."title", x+21, side+4, title, C.gray, true)
-        text(id.."value", x+21, side+15, string.format(format, value), C.white, true)
-        rect(id.."rail", x+8, side+28, 1, 53, steel, 1)
-        for i = 0, 5 do
-            rect(id.."tick"..i, x+8, side+28+i*10, 5, 1, C.gray, 0.9)
-            text(id.."number"..i, x+17, side+25+i*10,
-                string.format(format, top-(top-bottom)*i/5), C.gray)
-        end
-        local fraction = math.max(0, math.min(1, (value-bottom)/(top-bottom)))
-        rect(id.."needle", x+3, side+28+50*(1-fraction), 8, 2, C.amber, 1)
-    end
-    local altitudeTop = math.floor(p.y/20)*20+60
-    gauge("altitude", right, "ALT", p.y, altitudeTop-100, altitudeTop, "%.0f")
-    local speedTop = math.max(5, math.ceil(speed/5)*5)
-    gauge("speed", right+47, "VEL", speed, 0, speedTop, "%.1f")
-    frame("pitch", right, side+95, 90, 13)
-    text("pitchValue", right+5, side+97, string.format("PITCH  %+.0f", p.pitch), C.amber)
-    frame("coordinates", right, side+111, 90, 22)
-    text("xz", right+4, side+114, string.format("X %.0f", p.x), C.gray)
-    text("zy", right+4, side+123, string.format("Z %.0f", p.z), C.gray)
-    text("warning", left+5, side-12, warning, C.red)
-    text("notice", left+5, side-22, os.clock()<state.noticeUntil and state.notice or "", C.amber)
+    tintLine(2, C.cyan)
+    tintLine(4, C.cyan)
+    set("warning", warning)
+    set("notice", os.clock() < state.noticeUntil and state.notice or "")
 end
-
-
 
 local function standardFallback(p, speed)
     tintLine(1, C.gray)
@@ -1394,6 +1302,7 @@ local function showStandard(p, speed, warning)
             clear()
             mechActive = true
         end
+        showChrome(true, pageAccent[1])
         -- This text object is already visible during boot on the glasses.
         set("title", "NEXCORE / VISION OS")
         local ok, err = pcall(mechView, p, speed, warning)
@@ -1841,7 +1750,7 @@ end
 term.clear()
 term.setCursorPos(1, 1)
 print("NEXCORE VISION OS")
-print("Mech HUD - Overlay Sync Test")
+print("Mech HUD - Persistent Display Test")
 local ok, err = pcall(runVision)
 clearHud()
 if not ok and tostring(err) ~= "Terminated" then
