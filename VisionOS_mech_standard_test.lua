@@ -720,11 +720,8 @@ local function mechView(p, speed, warning)
         rect(id.."body", x, y, width, height, dark, 0.84)
         rect(id.."top", x+3, y, width-6, 1, steel, 0.95)
         rect(id.."left", x, y+3, 1, height-6, steel, 0.95)
-        rect(id.."right", x+width-1, y+3, 1, height-6, steel, 0.65)
         rect(id.."foot", x+3, y+height-1, width-6, 1, steel, 0.75)
-        for i = 0, 2 do
-            rect(id.."stripe"..i, x+width-16+i*4, y+2, 2, 2, C.amber, 0.85)
-        end
+        rect(id.."accent", x+width-12, y+2, 8, 2, C.amber, 0.85)
     end
     local mid = math.floor(w/2)
     local left, side = 10, math.floor(h*0.29)
@@ -734,13 +731,13 @@ local function mechView(p, speed, warning)
     frame("compass", mid-compassWidth/2, compassY, compassWidth, 22)
     text("brand", mid-compassWidth/2+6, compassY-10, "NEXCORE / VISION OS", C.white)
     local bearing = heading(p.yaw)
-    local tickStep = math.max(6, math.floor((compassWidth-22)/16))
-    for i = -8, 8 do
+    local tickStep = math.max(6, math.floor((compassWidth-22)/8))
+    for i = -4, 4 do
         local x = mid+i*tickStep
-        local major = i%4 == 0
+        local major = i%2 == 0
         rect("bearingTick"..i, x, compassY+(major and 13 or 16), 1, major and 6 or 3, C.gray, 0.9)
         if major then
-            local angle = (math.floor(bearing/15+0.5)*15+i*5)%360
+            local angle = (math.floor(bearing/15+0.5)*15+i*10)%360
             text("bearingLabel"..i, x, compassY+3, direction(angle-180), C.white, true)
         end
     end
@@ -752,8 +749,8 @@ local function mechView(p, speed, warning)
     text("hp", left+5, side+17, string.format("HP  %.0f/%.0f", p.health, p.maxHealth), C.white)
     text("air", left+5, side+39, string.format("O2  %.0f%%", 100*p.airSupply/math.max(p.maxAirSupply,1)), C.white)
     local function meter(id, y, fraction)
-        for i = 1, 10 do
-            rect(id..i, left+5+(i-1)*8, y, 6, 3, i<=math.ceil(fraction*10) and C.cyan or steel, 0.9)
+        for i = 1, 5 do
+            rect(id..i, left+5+(i-1)*16, y, 13, 3, i<=math.ceil(fraction*5) and C.cyan or steel, 0.9)
         end
     end
     meter("health", side+28, p.health/math.max(p.maxHealth,1))
@@ -803,6 +800,54 @@ local function mechView(p, speed, warning)
 end
 
 
+
+local function standardFallback(p, speed)
+    tintLine(1, C.gray)
+    tintLine(2, p.health <= p.maxHealth * 0.25 and C.red or C.green)
+    tintLine(3, C.gray)
+    tintLine(4, p.airSupply < p.maxAirSupply * 0.25 and C.amber or C.cyan)
+    set("line1", "HEALTH")
+
+    set("line2",
+        bar(p.health, p.maxHealth, 16)
+        .. string.format(" %.0f/%.0f",
+            p.health, p.maxHealth)
+    )
+
+    local oxygen =
+        p.airSupply / math.max(p.maxAirSupply, 1)
+
+    set("line3", "OXYGEN")
+
+    set("line4",
+        bar(p.airSupply, p.maxAirSupply, 16)
+        .. string.format(" %.0f%%", oxygen * 100)
+    )
+
+    set("line5", string.format(
+        "HEADING: %s %.1f",
+        direction(p.yaw), heading(p.yaw)
+    ))
+
+    set("line6", string.format(
+        "SPEED: %.2f b/s", speed
+    ))
+
+    set("line7", string.format("X: %.2f", p.x))
+    set("line8", string.format("Y: %.2f", p.y))
+    set("line9", string.format("Z: %.2f", p.z))
+
+    set("line10",
+        "NV: " .. (nightVision() and "ON" or "OFF")
+    )
+
+    set("line11", "UPTIME: " .. uptime())
+    set("line12", "NUM - : CHANGE PAGE")
+end
+
+--========================================
+-- NAVIGATION HUD
+--========================================
 
 local function navigation(p, speed, verticalSpeed)
     set("line1", "NAVIGATION SYSTEM")
@@ -1326,8 +1371,35 @@ local function sampleMovement(p, now)
     return math.sqrt(dx * dx + dz * dz) / elapsed, (p.y - previous.y) / elapsed
 end
 
+local lastDeviceError
+local function safeRefreshDevices()
+    local ok, err = pcall(refreshDevices, os.clock())
+    if not ok and err ~= lastDeviceError then
+        lastDeviceError = err
+        printError("Vision OS devices: " .. tostring(err))
+    end
+end
+
+local mechFailed = false
+local function showStandard(p, speed, warning)
+    if not mechFailed then
+        if not mechActive then clear(); mechActive = true end
+        local ok, err = pcall(mechView, p, speed, warning)
+        if ok then return end
+        printError("Vision OS mech HUD: " .. tostring(err))
+        mechFailed = true
+        clear()
+    end
+    showChrome(true, pageAccent[1])
+    set("title", "NEXCORE / VISION OS")
+    set("subtitle", "STANDARD / SAFE DISPLAY")
+    standardFallback(p, speed)
+    set("warning", warning)
+    set("status", "MECH DISPLAY ERROR - SEE TERMINAL")
+end
+
 local function render()
-    refreshDevices(os.clock())
+    safeRefreshDevices()
     if state.page ~= 3 or state.menu or supply then diagnosticsSince = nil end
     if supply then
         clear()
@@ -1395,8 +1467,7 @@ local function render()
     end
 
     if state.page == 1 then
-        if not mechActive then clear(); mechActive = true end
-        mechView(p, speed, warning)
+        showStandard(p, speed, warning)
         return
     end
 
