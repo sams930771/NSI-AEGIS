@@ -668,23 +668,30 @@ local function refreshDevices(now)
     deviceRows = rows
 end
 
-local mechWidth
+-- Register both rails with the boot HUD. Standard redraws their contents.
+local mechWidth = 480
+create("mechCompass", 205, 40, "", C.amber)
+for i = 1, 5 do
+    create("mechMotion" .. i, 377, 80 + (i - 1) * 10, "", i == 1 and C.amber or C.white)
+end
+
 local function mechView(p, speed, warning)
     local width = 480
     if overlay.getGuiSize then
-        local ok, candidate = pcall(overlay.getGuiSize)
-        if ok and type(candidate) == "number" and candidate >= 240 then width = candidate end
-    end
-    if not mechWidth then
-        create("mechCompass", math.floor(width / 2) - 35, 40, "", C.amber)
-        for i = 1, 5 do
-            create("mechMotion" .. i, width - 103, 80 + (i - 1) * 10, "", i == 1 and C.amber or C.white)
+        local ok, candidate, _, scale = pcall(overlay.getGuiSize)
+        if ok and type(candidate) == "number" and candidate >= 240 then
+            -- Some clients return framebuffer dimensions rather than GUI units.
+            if candidate >= 960 and type(scale) == "number" and scale > 1 then
+                candidate = candidate / scale
+            end
+            width = math.max(240, candidate)
         end
-    elseif width ~= mechWidth then
+    end
+    if width ~= mechWidth then
         elements.mechCompass.setX(math.floor(width / 2) - 35)
         for i = 1, 5 do elements["mechMotion" .. i].setX(width - 103) end
+        mechWidth = width
     end
-    mechWidth = width
 
     local angle = math.floor(heading(p.yaw) + 0.5) % 360
     set("mechCompass", string.format("|   %s %03d   |", direction(p.yaw), angle))
@@ -1750,7 +1757,7 @@ end
 term.clear()
 term.setCursorPos(1, 1)
 print("NEXCORE VISION OS")
-print("Mech HUD - Persistent Display Test")
+print("Mech HUD - Persistent Rails Test")
 local ok, err = pcall(runVision)
 clearHud()
 if not ok and tostring(err) ~= "Terminated" then
