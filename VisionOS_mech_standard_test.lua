@@ -548,6 +548,11 @@ end
 
 local greetedWearer
 
+local function readWearer()
+    local ok, owner = pcall(sg.getOwner)
+    if ok and type(owner) == "table" then return owner end
+end
+
 local function boot()
     clear()
 
@@ -570,8 +575,9 @@ local function boot()
     end
 
     set("line8", "SYSTEM INITIALIZED")
-    local owner = sg.getOwner()
-    local name = wearerName(owner)
+    local owner = readWearer()
+    local ok, name = pcall(wearerName, owner)
+    if not ok then name = nil end
     if name then greetedWearer = owner.uuid or name end
     set("status", name and ("WELCOME, " .. name) or "VISION READY")
 
@@ -1439,9 +1445,17 @@ local function render()
         return
     end
 
-    local p = sg.getOwner()
-    if not p then return end
-    local identified = wearerName(p)
+    local p = readWearer()
+    if not p then
+        if mechActive then clear() end
+        set("title", "NEXCORE / VISION OS")
+        set("subtitle", "WAITING FOR WEARER")
+        set("line1", "Equip the Smart Glasses")
+        return
+    end
+    local ok, identified = pcall(wearerName, p)
+    if not ok then identified = nil end
+    if not mechActive and state.page == 1 then set("line1", "") end
     local identity = p.uuid or identified
     if identified and identity ~= greetedWearer then
         greetedWearer = identity
@@ -1494,10 +1508,35 @@ local function render()
     end
 end
 
+local function showRuntimeError(err)
+    pcall(clear)
+    set("title", "NEXCORE / VISION OS")
+    set("subtitle", "HUD ERROR")
+    local message = tostring(err)
+    for i = 1, math.min(6, math.ceil(#message / 25)) do
+        set("line"..i, message:sub((i-1)*25+1, i*25))
+    end
+end
+
 local function hudLoop()
+    local previousError
     while not toolToLaunch do
-        render()
-        sleep(0.1)
+        local ok, err = pcall(render)
+        if not ok then
+            if tostring(err) == "Terminated" then error(err, 0) end
+            if err ~= previousError then
+                printError("Vision OS update: " .. tostring(err))
+                showRuntimeError(err)
+                previousError = err
+            end
+            sleep(1)
+        else
+            if previousError then
+                clear()
+                previousError = nil
+            end
+            sleep(0.1)
+        end
     end
 end
 
@@ -1793,7 +1832,12 @@ print("NEXCORE VISION OS")
 print("Terminal Tools - Test Build")
 local ok, err = pcall(runVision)
 clearHud()
-if not ok and tostring(err) ~= "Terminated" then printError(tostring(err)) end
+if not ok and tostring(err) ~= "Terminated" then
+    printError("Vision OS startup or control: " .. tostring(err))
+    local shown = pcall(showRuntimeError, err)
+    if shown then pcall(function() while true do os.pullEvent() end end) end
+    pcall(clear)
+end
 print("NEXCORE OFFLINE")
 
 
